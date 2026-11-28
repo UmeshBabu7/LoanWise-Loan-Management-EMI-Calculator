@@ -3,7 +3,8 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 User = get_user_model()
-RESERVED_USERNAMES = {"sample_user"}
+SAMPLE_USERNAME = "sample_user"
+RESERVED_USERNAMES = {SAMPLE_USERNAME}
 
 
 class RegisterSerializer(serializers.ModelSerializer):
