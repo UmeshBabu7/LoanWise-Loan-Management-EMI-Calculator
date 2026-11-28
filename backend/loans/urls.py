@@ -10,4 +10,5 @@ urlpatterns = [
     path("loans/<int:pk>/approve/", views.LoanApproveView.as_view()),
     path("loans/<int:pk>/reject/", views.LoanRejectView.as_view()),
     path("dashboard/", views.DashboardView.as_view()),
+    path("loans/export-csv/", views.LoanCSVExportView.as_view()),
 ]

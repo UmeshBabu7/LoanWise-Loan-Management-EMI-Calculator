@@ -1,5 +1,9 @@
+import csv
+
 from django.core.exceptions import ValidationError
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAdminUser
 from rest_framework.response import Response
@@ -113,3 +117,53 @@ class DashboardView(APIView):
                 "recent_loans": LoanSerializer(loans[:5], many=True).data,
             }
         )
+
+
+CSV_COLUMNS = [
+    "Loan ID",
+    "User",
+    "Loan Type",
+    "Loan Amount",
+    "Interest Rate (%)",
+    "Duration (Months)",
+    "Monthly EMI",
+    "Total Interest",
+    "Total Payment",
+    "Loan Status",
+    "Application Date",
+]
+
+
+def csv_safe(text):
+    text = str(text)
+    if text and text[0] in "=+-@\t\r":
+        return "'" + text
+    return text
+
+
+class LoanCSVExportView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        response = HttpResponse(content_type="text/csv")
+        response["Content-Disposition"] = 'attachment; filename="loanwise_loans.csv"'
+
+        writer = csv.writer(response)
+        writer.writerow(CSV_COLUMNS)
+        for loan in Loan.objects.select_related("user").order_by("id"):
+            writer.writerow(
+                [
+                    loan.id,
+                    csv_safe(loan.user.username),
+                    loan.get_loan_type_display(),
+                    loan.amount,
+                    loan.annual_interest_rate,
+                    loan.duration_months,
+                    loan.monthly_emi,
+                    loan.total_interest,
+                    loan.total_payment,
+                    loan.get_status_display(),
+                    timezone.localtime(loan.created_at).date().isoformat(),
+                ]
+            )
+        return response
