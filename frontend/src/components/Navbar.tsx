@@ -1,12 +1,37 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import api from "@/lib/api";
 import { useAuth } from "./AuthProvider";
 
 export default function Navbar() {
   const { user, loading, logout } = useAuth();
   const router = useRouter();
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  async function handleExport() {
+    setExporting(true);
+    setExportError("");
+    try {
+      const response = await api.get<Blob>("/loans/export-csv/", {
+        responseType: "blob",
+      });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "loanwise_loans.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setExportError("CSV export failed.");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function handleLogout() {
     await logout();
@@ -38,6 +63,21 @@ export default function Navbar() {
               Apply for Loan
             </Link>
           </>
+        )}
+
+        {user?.is_staff && (
+          <button
+            onClick={handleExport}
+            disabled={exporting}
+            className={`${linkClass} disabled:opacity-60`}
+          >
+            {exporting ? "Exporting..." : "Export CSV"}
+          </button>
+        )}
+        {exportError && (
+          <span role="alert" className="text-sm text-red-600">
+            {exportError}
+          </span>
         )}
 
         <div className="ml-auto flex items-center gap-4">
