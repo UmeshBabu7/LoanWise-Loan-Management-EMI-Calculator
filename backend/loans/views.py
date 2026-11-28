@@ -98,3 +98,18 @@ class LoanRejectView(APIView):
                 {"detail": error.messages[0]}, status=status.HTTP_400_BAD_REQUEST
             )
         return Response(LoanSerializer(loan).data)
+
+
+class DashboardView(APIView):
+    def get(self, request):
+        loans = Loan.objects.filter(user=request.user)
+        open_loans = loans.filter(status__in=[Loan.Status.APPROVED, Loan.Status.ACTIVE])
+        outstanding = sum(loan.outstanding_principal() for loan in open_loans)
+
+        return Response(
+            {
+                "total_applications": loans.count(),
+                "outstanding_amount": str(emi.money(outstanding)),
+                "recent_loans": LoanSerializer(loans[:5], many=True).data,
+            }
+        )
