@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 
-from .models import Loan, LoanInstallment
+from .models import InterestRate, Loan, LoanInstallment, LoanStatusLog
 
 
 class InstallmentInline(admin.TabularInline):
@@ -15,8 +15,21 @@ class InstallmentInline(admin.TabularInline):
         "interest_amount",
         "emi_amount",
         "remaining_balance",
+        "emi_paid",
+        "late_fee",
+        "late_fee_paid",
         "status",
     ]
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+class StatusLogInline(admin.TabularInline):
+    model = LoanStatusLog
+    extra = 0
+    can_delete = False
+    readonly_fields = ["from_status", "to_status", "changed_by", "reason", "created_at"]
 
     def has_add_permission(self, request, obj=None):
         return False
@@ -36,7 +49,7 @@ class LoanAdmin(admin.ModelAdmin):
     ]
     list_filter = ["status", "loan_type"]
     search_fields = ["user__username"]
-    inlines = [InstallmentInline]
+    inlines = [StatusLogInline, InstallmentInline]
     actions = ["approve_selected", "reject_selected"]
     readonly_fields = [
         "user",
@@ -47,9 +60,13 @@ class LoanAdmin(admin.ModelAdmin):
         "monthly_emi",
         "total_interest",
         "total_payment",
+        "monthly_income",
         "status",
         "created_at",
         "approved_at",
+        "decided_by",
+        "decided_at",
+        "decision_reason",
     ]
 
     def has_add_permission(self, request):
@@ -61,7 +78,9 @@ class LoanAdmin(admin.ModelAdmin):
     def approve_selected(self, request, queryset):
         self._run(request, queryset, "approve", "approved")
 
-    @admin.action(description="Reject selected loans")
+    @admin.action(
+        description="Reject selected loans (no reason; prefer the review page)"
+    )
     def reject_selected(self, request, queryset):
         self._run(request, queryset, "reject", "rejected")
 
@@ -69,7 +88,7 @@ class LoanAdmin(admin.ModelAdmin):
         done = 0
         for loan in queryset:
             try:
-                getattr(loan, method_name)()
+                getattr(loan, method_name)(by=request.user)
                 done += 1
             except ValidationError as error:
                 self.message_user(
@@ -77,3 +96,16 @@ class LoanAdmin(admin.ModelAdmin):
                 )
         if done:
             self.message_user(request, f"{done} loan(s) {done_word}.", messages.SUCCESS)
+
+
+@admin.register(InterestRate)
+class InterestRateAdmin(admin.ModelAdmin):
+    list_display = [
+        "loan_type",
+        "min_months",
+        "max_months",
+        "annual_interest_rate",
+        "is_active",
+    ]
+    list_filter = ["loan_type", "is_active"]
+    list_editable = ["annual_interest_rate", "is_active"]

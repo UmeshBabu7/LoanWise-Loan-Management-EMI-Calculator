@@ -1,7 +1,10 @@
 import csv
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.http import HttpResponse
+from django.db import transaction
+from django.db.models import Count, F, Sum
+from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -10,19 +13,31 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import emi
-from .models import Loan
+from .eligibility import NotEligible, check_eligibility
+from .pagination import StandardPagination
+from .queries import OPEN_LOAN_STATUSES, outstanding_principal_total
+from .models import InterestRate, Loan, LoanInstallment
 from .serializers import (
     EMIInputSerializer,
+    InterestRateSerializer,
     LoanApplicationSerializer,
+    LoanDecisionSerializer,
     LoanInstallmentSerializer,
+    LoanRejectSerializer,
     LoanSerializer,
+    LoanStatusLogSerializer,
 )
+
+
+User = get_user_model()
 
 
 def loans_visible_to(user):
     if user.is_staff:
-        return Loan.objects.all()
-    return Loan.objects.filter(user=user)
+        loans = Loan.objects.all()
+    else:
+        loans = Loan.objects.filter(user=user)
+    return loans.select_related("user", "decided_by")
 
 
 class EMICalculateView(APIView):
@@ -39,28 +54,81 @@ class EMICalculateView(APIView):
         return Response({name: str(value) for name, value in summary.items()})
 
 
+class InterestRateListView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        rates = InterestRate.objects.filter(is_active=True)
+        return Response(InterestRateSerializer(rates, many=True).data)
+
+
 class LoanListCreateView(APIView):
     def get(self, request):
-        loans = Loan.objects.filter(user=request.user)
-        return Response(LoanSerializer(loans, many=True).data)
+        loans = Loan.objects.filter(user=request.user).select_related(
+            "user", "decided_by"
+        )
+        status_filter = request.query_params.get("status")
+        if status_filter in Loan.Status.values:
+            loans = loans.filter(status=status_filter)
+
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(loans, request, view=self)
+        return paginator.get_paginated_response(LoanSerializer(page, many=True).data)
 
     def post(self, request):
         serializer = LoanApplicationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-
         summary = emi.calculate_loan_summary(
             data["amount"], data["annual_interest_rate"], data["duration_months"]
         )
-        loan = Loan.objects.create(
-            user=request.user,
-            loan_type=data["loan_type"],
-            amount=data["amount"],
-            annual_interest_rate=data["annual_interest_rate"],
-            duration_months=data["duration_months"],
-            **summary,
-        )
+        with transaction.atomic():
+            User.objects.select_for_update().get(pk=request.user.pk)
+            try:
+                check_eligibility(
+                    request.user, summary["monthly_emi"], data["monthly_income"]
+                )
+            except NotEligible as error:
+                return Response(
+                    {"detail": str(error)}, status=status.HTTP_400_BAD_REQUEST
+                )
+
+            loan = Loan.objects.create(
+                user=request.user,
+                loan_type=data["loan_type"],
+                amount=data["amount"],
+                annual_interest_rate=data["annual_interest_rate"],
+                duration_months=data["duration_months"],
+                monthly_income=data["monthly_income"],
+                **summary,
+            )
+            loan.record_status(
+                "", loan.status, by=request.user, reason="Application submitted."
+            )
         return Response(LoanSerializer(loan).data, status=status.HTTP_201_CREATED)
+
+
+class AdminLoanListView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        loans = Loan.objects.select_related("user", "decided_by")
+        status_filter = request.query_params.get("status")
+        if status_filter in Loan.Status.values:
+            loans = loans.filter(status=status_filter)
+        search = request.query_params.get("search", "").strip()
+        if search:
+            loans = loans.filter(user__username__icontains=search)
+
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(loans, request, view=self)
+        response = paginator.get_paginated_response(
+            LoanSerializer(page, many=True).data
+        )
+        counts = Loan.objects.order_by().values("status").annotate(n=Count("id"))
+        response.data["status_counts"] = {row["status"]: row["n"] for row in counts}
+        return response
 
 
 class LoanDetailView(APIView):
@@ -72,17 +140,43 @@ class LoanDetailView(APIView):
 class LoanInstallmentListView(APIView):
     def get(self, request, pk):
         loan = get_object_or_404(loans_visible_to(request.user), pk=pk)
-        installments = loan.installments.select_related("repayment")
+        installments = loan.installments.prefetch_related("repayments__payment")
         return Response(LoanInstallmentSerializer(installments, many=True).data)
+
+
+class LoanHistoryView(APIView):
+    def get(self, request, pk):
+        loan = get_object_or_404(loans_visible_to(request.user), pk=pk)
+        history = loan.status_history.select_related("changed_by")
+        return Response(LoanStatusLogSerializer(history, many=True).data)
+
+
+class LoanWithdrawView(APIView):
+    def post(self, request, pk):
+        serializer = LoanDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        loan = get_object_or_404(
+            Loan.objects.filter(user=request.user).select_related("user", "decided_by"),
+            pk=pk,
+        )
+        try:
+            loan.withdraw(by=request.user, reason=serializer.validated_data["reason"])
+        except ValidationError as error:
+            return Response(
+                {"detail": error.messages[0]}, status=status.HTTP_400_BAD_REQUEST
+            )
+        return Response(LoanSerializer(loan).data)
 
 
 class LoanApproveView(APIView):
     permission_classes = [IsAdminUser]
 
     def post(self, request, pk):
+        serializer = LoanDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         loan = get_object_or_404(Loan, pk=pk)
         try:
-            loan.approve()
+            loan.approve(by=request.user, reason=serializer.validated_data["reason"])
         except ValidationError as error:
             return Response(
                 {"detail": error.messages[0]}, status=status.HTTP_400_BAD_REQUEST
@@ -94,9 +188,11 @@ class LoanRejectView(APIView):
     permission_classes = [IsAdminUser]
 
     def post(self, request, pk):
+        serializer = LoanRejectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         loan = get_object_or_404(Loan, pk=pk)
         try:
-            loan.reject()
+            loan.reject(by=request.user, reason=serializer.validated_data["reason"])
         except ValidationError as error:
             return Response(
                 {"detail": error.messages[0]}, status=status.HTTP_400_BAD_REQUEST
@@ -107,14 +203,24 @@ class LoanRejectView(APIView):
 class DashboardView(APIView):
     def get(self, request):
         loans = Loan.objects.filter(user=request.user)
-        open_loans = loans.filter(status__in=[Loan.Status.APPROVED, Loan.Status.ACTIVE])
-        outstanding = sum(loan.outstanding_principal() for loan in open_loans)
+        open_loans = loans.filter(status__in=OPEN_LOAN_STATUSES)
+        overdue = LoanInstallment.objects.filter(
+            loan__in=open_loans, status=LoanInstallment.Status.OVERDUE
+        ).aggregate(
+            count=Count("id"),
+            amount=Sum(
+                F("emi_amount") - F("emi_paid") + F("late_fee") - F("late_fee_paid")
+            ),
+        )
+        recent = loans.select_related("user", "decided_by")[:5]
 
         return Response(
             {
                 "total_applications": loans.count(),
-                "outstanding_amount": str(emi.money(outstanding)),
-                "recent_loans": LoanSerializer(loans[:5], many=True).data,
+                "outstanding_amount": str(outstanding_principal_total(loans)),
+                "overdue_installments": overdue["count"],
+                "overdue_amount": str(emi.money(overdue["amount"] or 0)),
+                "recent_loans": LoanSerializer(recent, many=True).data,
             }
         )
 
@@ -141,18 +247,22 @@ def csv_safe(text):
     return text
 
 
+class Echo:
+    def write(self, value):
+        return value
+
+
 class LoanCSVExportView(APIView):
     permission_classes = [IsAdminUser]
 
     def get(self, request):
-        response = HttpResponse(content_type="text/csv")
-        response["Content-Disposition"] = 'attachment; filename="loanwise_loans.csv"'
+        writer = csv.writer(Echo())
 
-        writer = csv.writer(response)
-        writer.writerow(CSV_COLUMNS)
-        for loan in Loan.objects.select_related("user").order_by("id"):
-            writer.writerow(
-                [
+        def rows():
+            yield CSV_COLUMNS
+            loans = Loan.objects.select_related("user").order_by("id")
+            for loan in loans.iterator(chunk_size=2000):
+                yield [
                     loan.id,
                     csv_safe(loan.user.username),
                     loan.get_loan_type_display(),
@@ -165,5 +275,9 @@ class LoanCSVExportView(APIView):
                     loan.get_status_display(),
                     timezone.localtime(loan.created_at).date().isoformat(),
                 ]
-            )
+
+        response = StreamingHttpResponse(
+            (writer.writerow(row) for row in rows()), content_type="text/csv"
+        )
+        response["Content-Disposition"] = 'attachment; filename="loanwise_loans.csv"'
         return response
