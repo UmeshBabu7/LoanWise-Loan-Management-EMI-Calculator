@@ -303,7 +303,6 @@ class LoanInstallment(models.Model):
 
     @property
     def amount_due(self):
-
         return self.emi_due + self.late_fee_due
 
     def apply_payment(self, amount):
