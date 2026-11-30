@@ -3,6 +3,8 @@ import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 const api = axios.create({
   baseURL: "/api",
   withCredentials: true,
+  xsrfCookieName: "csrftoken",
+  xsrfHeaderName: "X-CSRFToken",
 });
 
 const NO_REFRESH_URLS = ["/auth/login/", "/auth/register/", "/auth/refresh/", "/auth/logout/"];
