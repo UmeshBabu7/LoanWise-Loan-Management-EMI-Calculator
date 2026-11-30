@@ -11,6 +11,7 @@ urlpatterns = [
     path("loans/<int:pk>/installments/", views.LoanInstallmentListView.as_view()),
     path("loans/<int:pk>/history/", views.LoanHistoryView.as_view()),
     path("loans/<int:pk>/withdraw/", views.LoanWithdrawView.as_view()),
+    path("loans/<int:pk>/simulate-overdue/", views.LoanSimulateOverdueView.as_view()),
     path("loans/<int:pk>/approve/", views.LoanApproveView.as_view()),
     path("loans/<int:pk>/reject/", views.LoanRejectView.as_view()),
     path("dashboard/", views.DashboardView.as_view()),
