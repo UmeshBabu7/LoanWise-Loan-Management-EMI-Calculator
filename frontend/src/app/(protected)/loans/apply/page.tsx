@@ -39,6 +39,7 @@ export default function ApplyForLoanPage() {
       .catch(() => setRates([]));
   }, []);
 
+  // Display only: the server looks the rate up again when the form is submitted.
   const monthsNumber = Number(form.months);
   const currentRate = rates.find(
     (slab) =>

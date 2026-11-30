@@ -36,7 +36,7 @@ export default function RegisterPage() {
 
     const newErrors: Errors = {};
     if (!form.username.trim()) newErrors.username = "Choose a username.";
-    if (form.email && !/^\S+@\S+\.\S+$/.test(form.email))
+    if (!/^\S+@\S+\.\S+$/.test(form.email.trim()))
       newErrors.email = "Enter a valid email address.";
     if (form.password.length < 8)
       newErrors.password = "Password must be at least 8 characters.";
@@ -97,9 +97,10 @@ export default function RegisterPage() {
         </FormField>
 
         <FormField
-          label="Email (optional)"
+          label="Email"
           htmlFor="email"
           error={errors.email}
+          hint="We send a verification link here. You need a verified email to apply for loans."
         >
           <input
             id="email"

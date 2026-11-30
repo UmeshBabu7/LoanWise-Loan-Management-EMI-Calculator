@@ -66,6 +66,12 @@ export default function Navbar() {
         )}
 
         {user?.is_staff && (
+          <Link href="/admin/loans" className={linkClass}>
+            Loan Review
+          </Link>
+        )}
+
+        {user?.is_staff && (
           <button
             onClick={handleExport}
             disabled={exporting}

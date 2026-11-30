@@ -38,7 +38,7 @@ export default function DashboardPage() {
     <div>
       <h1 className="mb-6 text-2xl font-bold">Dashboard</h1>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-lg border border-slate-200 bg-white p-5">
           <p className="text-sm text-slate-500">Total Loan Applications</p>
           <p className="mt-1 text-3xl font-bold">{stats.total_applications}</p>
@@ -50,6 +50,19 @@ export default function DashboardPage() {
           </p>
           <p className="mt-1 text-xs text-slate-400">
             Principal still owed on Approved and Active loans.
+          </p>
+        </div>
+        <div
+          className={`rounded-lg border p-5 ${stats.overdue_installments > 0 ? "border-red-200 bg-red-50" : "border-slate-200 bg-white"}`}
+        >
+          <p className="text-sm text-slate-500">Overdue Installments</p>
+          <p className="mt-1 text-3xl font-bold">
+            {stats.overdue_installments}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {stats.overdue_installments > 0
+              ? `${formatMoney(stats.overdue_amount)} overdue, including late fees.`
+              : "You are up to date."}
           </p>
         </div>
       </div>

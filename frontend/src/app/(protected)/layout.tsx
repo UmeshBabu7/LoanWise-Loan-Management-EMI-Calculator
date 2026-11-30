@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import Spinner from "@/components/Spinner";
+import VerifyEmailBanner from "@/components/VerifyEmailBanner";
 
 export default function ProtectedLayout({
   children,
@@ -18,5 +19,10 @@ export default function ProtectedLayout({
   }, [loading, user, router]);
 
   if (loading || !user) return <Spinner />;
-  return <>{children}</>;
+  return (
+    <>
+      <VerifyEmailBanner />
+      {children}
+    </>
+  );
 }
