@@ -144,6 +144,20 @@ export default function LoanDetailsPage() {
     }
   }
 
+  async function handleSimulateOverdue() {
+    setMessage(null);
+    try {
+      const { data } = await api.post<{ detail: string }>(
+        `/loans/${id}/simulate-overdue/`,
+      );
+      setMessage({ type: "success", text: data.detail });
+    } catch (error) {
+      setMessage({ type: "error", text: parseApiError(error).message });
+    } finally {
+      await reload();
+    }
+  }
+
   if (loading) return <Spinner />;
   if (loadError || !loan) {
     return (
@@ -183,6 +197,14 @@ export default function LoanDetailsPage() {
           {loan.loan_type_display} Loan #{loan.id}
         </h1>
         <StatusBadge status={loan.status} label={loan.status_display} />
+        {(loan.status === "APPROVED" || loan.status === "ACTIVE") && (
+          <button
+            onClick={handleSimulateOverdue}
+            className="ml-auto rounded-md border border-amber-300 bg-amber-50 px-3 py-1 text-sm font-medium text-amber-800 hover:bg-amber-100"
+          >
+            Demo: simulate overdue
+          </button>
+        )}
         {canWithdraw && (
           <button
             onClick={handleWithdraw}

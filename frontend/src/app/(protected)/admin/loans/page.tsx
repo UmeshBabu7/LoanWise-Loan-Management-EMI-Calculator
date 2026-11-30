@@ -23,7 +23,17 @@ const TABS = [
 ];
 const PAGE_SIZE = 15;
 
-type AdminPage = Paginated<Loan> & { status_counts: Record<string, number> };
+type Progress = {
+  paid_installments: number;
+  total_installments: number;
+  outstanding_principal: string;
+  next_due_date: string | null;
+  overdue_installments: number;
+};
+type AdminLoan = Loan & { progress?: Progress };
+type AdminPage = Paginated<AdminLoan> & {
+  status_counts: Record<string, number>;
+};
 
 export default function AdminLoansPage() {
   const { user } = useAuth();
@@ -64,7 +74,7 @@ export default function AdminLoansPage() {
     if (user?.is_staff) load();
   }, [user, load]);
 
-  async function decide(loan: Loan, action: "approve" | "reject") {
+  async function decide(loan: AdminLoan, action: "approve" | "reject") {
     if (action === "reject" && !reason.trim()) {
       setMessage({ type: "error", text: "Give a reason for the rejection." });
       return;
@@ -161,6 +171,13 @@ export default function AdminLoansPage() {
                 <th className="px-3 py-2 text-right">Income</th>
                 <th className="px-3 py-2">Applied</th>
                 <th className="px-3 py-2">Status</th>
+                {status === "ACTIVE" && (
+                  <>
+                    <th className="px-3 py-2 text-right">Paid</th>
+                    <th className="px-3 py-2 text-right">Outstanding</th>
+                    <th className="px-3 py-2">Next due</th>
+                  </>
+                )}
                 <th className="px-3 py-2">Action</th>
               </tr>
             </thead>
@@ -201,6 +218,30 @@ export default function AdminLoansPage() {
                       label={loan.status_display}
                     />
                   </td>
+                  {status === "ACTIVE" && (
+                    <>
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
+                        {loan.progress
+                          ? `${loan.progress.paid_installments}/${loan.progress.total_installments}`
+                          : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
+                        {loan.progress
+                          ? formatMoney(loan.progress.outstanding_principal)
+                          : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {loan.progress?.next_due_date
+                          ? formatDate(loan.progress.next_due_date)
+                          : "—"}
+                        {(loan.progress?.overdue_installments ?? 0) > 0 && (
+                          <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
+                            {loan.progress?.overdue_installments} overdue
+                          </span>
+                        )}
+                      </td>
+                    </>
+                  )}
                   <td className="px-3 py-2">
                     {loan.status === "PENDING" ? (
                       rejectingId === loan.id ? (
