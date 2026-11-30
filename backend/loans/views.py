@@ -80,6 +80,7 @@ class LoanListCreateView(APIView):
         serializer = LoanApplicationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+
         summary = emi.calculate_loan_summary(
             data["amount"], data["annual_interest_rate"], data["duration_months"]
         )

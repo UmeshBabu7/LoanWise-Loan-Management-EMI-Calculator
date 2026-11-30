@@ -11,7 +11,8 @@ from accounts.serializers import SAMPLE_USERNAME
 from loans import emi
 from loans.models import Loan, LoanInstallment
 from repayments.models import Repayment
-from repayments.payment import pay_installment
+from repayments.models import Payment
+from repayments.payment import pay_loan
 
 User = get_user_model()
 
@@ -158,14 +159,19 @@ class Command(BaseCommand):
                 self.pay(rng, user, installment)
 
     def pay(self, rng, user, installment):
-        pay_installment(user, installment.id, installment.emi_amount)
+        payment, _ = pay_loan(
+            user,
+            installment.loan_id,
+            installment.emi_amount,
+            idempotency_key=f"sample-{installment.id}",
+        )
 
         due_at = timezone.make_aware(
             datetime.combine(installment.due_date, time(10, 0))
         )
-        Repayment.objects.filter(installment=installment).update(
-            payment_date=due_at - timedelta(days=rng.randint(0, 3))
-        )
+        paid_at = due_at - timedelta(days=rng.randint(0, 3))
+        Repayment.objects.filter(payment=payment).update(payment_date=paid_at)
+        Payment.objects.filter(pk=payment.pk).update(created_at=paid_at)
 
     def print_summary(self, user):
         loans = Loan.objects.filter(user=user)
