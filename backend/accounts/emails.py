@@ -9,7 +9,15 @@ def make_token(user):
     return signing.dumps({"uid": user.pk, "email": user.email}, salt=SALT)
 
 
+def clean_token(token):
+    token = "".join(token.split()).replace("=", "")
+    if token.startswith("3D"):
+        token = token[2:]
+    return token
+
+
 def read_token(token):
+    token = clean_token(token)
     return signing.loads(token, salt=SALT, max_age=settings.EMAIL_VERIFICATION_MAX_AGE)
 
 
